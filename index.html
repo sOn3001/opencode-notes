@@ -4,17 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Notes App</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jodit@4.0.1/build/jodit.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tinymce/7.7.1/tinymce.min.js"></script>
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/jodit@4.0.1/build/jodit.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; padding: 20px; }
-  .container { background: white; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); padding: 32px; width: 100%; max-width: 800px; margin: 0 auto; }
+  .container { background: white; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); padding: 32px; width: 100%; max-width: 900px; margin: 0 auto; }
   h1 { margin-bottom: 8px; font-size: 24px; color: #333; }
   .subtitle { color: #888; font-size: 13px; margin-bottom: 20px; }
-  #editor { margin-bottom: 12px; }
-  button.primary { background: #4A90D9; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; cursor: pointer; width: 100%; }
+  button.primary { background: #4A90D9; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; cursor: pointer; width: 100%; margin-top: 12px; }
   button.primary:hover { background: #357ABD; }
   button.primary:disabled { background: #999; cursor: default; }
   .status { margin-top: 12px; padding: 8px 12px; border-radius: 6px; font-size: 13px; display: none; }
@@ -24,10 +22,10 @@
   .notes-list h2 { font-size: 16px; color: #333; margin-bottom: 12px; }
   .note-item { background: #fafafa; border-radius: 8px; padding: 16px; margin-bottom: 12px; border: 1px solid #eee; }
   .note-item .date { font-size: 11px; color: #999; margin-bottom: 8px; }
-  .note-item .content { color: #333; line-height: 1.5; }
+  .note-item .content { color: #333; line-height: 1.5; overflow-x: auto; }
   .note-item .content img { max-width: 100%; border-radius: 4px; margin: 8px 0; }
-  .note-item .content table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-  .note-item .content th, .note-item .content td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+  .note-item .content table { border-collapse: collapse; width: auto; min-width: 200px; margin: 8px 0; }
+  .note-item .content th, .note-item .content td { border: 1px solid #bbb; padding: 6px 10px; text-align: left; }
 </style>
 </head>
 <body>
@@ -49,28 +47,33 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const editorElement = document.getElementById('editor');
 const saveBtn = document.getElementById('saveBtn');
 const status = document.getElementById('status');
 const notesContainer = document.getElementById('notesContainer');
 
-const editor = Jodit.make(editorElement, {
-  height: 300,
-  buttons: [
-    'bold', 'italic', 'underline', 'strikethrough', '|',
-    'font', 'fontsize', 'brush', '|',
-    'ul', 'ol', '|',
-    'table', 'image', 'link', '|',
-    'left', 'center', 'right', 'justify', '|',
-    'undo', 'redo', '|',
-    'eraser', 'source'
-  ],
-  disablePlugins: ['speech'],
-  uploader: { insertImageAsBase64URI: true },
-  defaultMode: '1',
-  showCharsCounter: false,
-  showWordsCounter: false,
-  showXPathInStatusbar: false
+let editorReady = false;
+
+tinymce.init({
+  selector: '#editor',
+  height: 400,
+  plugins: 'lists table image link code hr',
+  toolbar: 'undo redo | bold italic underline strikethrough | fontfamily fontsize | forecolor backcolor | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | table image link | hr | removeformat code',
+  font_family_formats: 'Arial=arial;Helvetica=helvetica;Times New Roman=times new roman;Courier New=courier new;Verdana=verdana;Georgia=georgia;Trebuchet MS=trebuchet ms;Comic Sans MS=comic sans ms;Impact=impact;Tahoma=tahoma;Geneva=geneva;Calibri=calibri',
+  font_size_formats: '8pt 10pt 12pt 14pt 16pt 18pt 24pt 36pt 48pt',
+  images_upload_handler: function (blobInfo) {
+    return new Promise(function (resolve) {
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        resolve(e.target.result);
+      };
+      reader.readAsDataURL(blobInfo.blob());
+    });
+  },
+  setup: function (editor) {
+    editor.on('init', function () {
+      editorReady = true;
+    });
+  }
 });
 
 function showStatus(msg, type) {
@@ -108,8 +111,13 @@ async function loadNotes() {
 }
 
 saveBtn.addEventListener('click', async () => {
-  const html = editor.value.trim();
-  if (!html || html === '<br>') {
+  if (!editorReady) {
+    showStatus('Editor wird noch geladen...', 'error');
+    return;
+  }
+
+  const html = tinymce.get('editor').getContent().trim();
+  if (!html) {
     showStatus('Bitte eine Notiz eingeben.', 'error');
     return;
   }
@@ -125,7 +133,7 @@ saveBtn.addEventListener('click', async () => {
     showStatus('Fehler: ' + error.message, 'error');
   } else {
     showStatus('Notiz gespeichert!', 'success');
-    editor.value = '';
+    tinymce.get('editor').setContent('');
     loadNotes();
   }
 
